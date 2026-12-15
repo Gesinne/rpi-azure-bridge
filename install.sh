@@ -91,6 +91,17 @@ if [ "$1" != "--updated" ]; then
     USER_HOME="/home/$(logname 2>/dev/null || echo ${SUDO_USER:-$USER})"
     INSTALL_DIR="$USER_HOME/rpi-azure-bridge"
 
+    # IPv6 sin ruta: en varias placas el DNS devuelve direcciones IPv6 (AAAA)
+    # para github y, como el 4G/red no tiene ruta IPv6 (solo default IPv4),
+    # curl/git/apt intentan IPv6 PRIMERO y se quedan colgados hasta el timeout
+    # ("Obteniendo última versión" eterno; curl a 0 B/s). Toda la plataforma
+    # (MQTT, túnel, BC) va por IPv4, así que forzamos a preferir IPv4 en la
+    # resolución vía gai.conf. Reversible e idempotente; no desactiva IPv6.
+    if ! grep -qs '^precedence ::ffff:0:0/96  100' /etc/gai.conf 2>/dev/null; then
+        echo 'precedence ::ffff:0:0/96  100' | sudo tee -a /etc/gai.conf >/dev/null 2>&1 \
+            && echo "  [OK] Preferencia IPv4 aplicada (evita cuelgues por IPv6 sin ruta)"
+    fi
+
     REPO_URL="https://github.com/Gesinne/rpi-azure-bridge.git"
     TARBALL_URL="https://codeload.github.com/Gesinne/rpi-azure-bridge/tar.gz/refs/heads/main"
 
