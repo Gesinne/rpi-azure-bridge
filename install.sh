@@ -94,12 +94,26 @@ if [ "$1" != "--updated" ]; then
     REPO_URL="https://github.com/Gesinne/rpi-azure-bridge.git"
     TARBALL_URL="https://codeload.github.com/Gesinne/rpi-azure-bridge/tar.gz/refs/heads/main"
 
+    # NUNCA pedir credenciales. El repo es PÚBLICO, así que el clone/fetch debe
+    # ser anónimo. Si la placa tiene un credential helper con un token caducado
+    # (p.ej. el token viejo), GitHub responde 401 y git se queda ESPERANDO
+    # usuario/contraseña en el prompt del tty para siempre: el `timeout` no lo
+    # corta porque está bloqueado en una lectura de stdin, no en la red. Esto es
+    # lo que dejaba "colgado en Obteniendo última versión" a placas enteras.
+    #   GIT_TERMINAL_PROMPT=0  → git falla en vez de preguntar.
+    #   GIT_ASKPASS=true       → cualquier askpass devuelve vacío al instante.
+    #   GCM_INTERACTIVE=never  → el Git Credential Manager no abre diálogo.
+    export GIT_TERMINAL_PROMPT=0
+    export GIT_ASKPASS=true
+    export GCM_INTERACTIVE=never
     # Corte por inactividad: en 4G flojo, git sin esto se queda colgado
     # indefinidamente en vez de fallar y dejar paso al siguiente método.
     # safe.directory: el repo lo clonó root (esto va con sudo) y git aborta con
     # "dubious ownership" en cuanto el dueño del directorio no coincide con
     # quien ejecuta. Sin esto, el fetch incremental falla y se cae al clone.
-    GIT_SLOW=(-c http.lowSpeedLimit=100 -c http.lowSpeedTime=120 -c safe.directory="$INSTALL_DIR")
+    # credential.helper= (vacío) e interactive=never: ignora el credential store
+    # de la placa (token caducado) y clona anónimo, como debe ser en repo público.
+    GIT_SLOW=(-c http.lowSpeedLimit=100 -c http.lowSpeedTime=120 -c safe.directory="$INSTALL_DIR" -c credential.helper= -c credential.interactive=never)
 
     # Las descargas van SIEMPRE a un temporal y solo sustituyen a
     # $INSTALL_DIR cuando han salido bien. Antes se hacía "rm -rf" del
@@ -111,7 +125,7 @@ if [ "$1" != "--updated" ]; then
         rm -rf "$tmp_dir" 2>/dev/null || true
         # --depth 1: el historial son ~20 MB y aquí no se usa para nada.
         # A 3 KB/s (SIM estrangulada) clonarlo entero son ~2 horas.
-        if timeout 900 git "${GIT_SLOW[@]}" clone --depth 1 "$REPO_URL" "$tmp_dir" \
+        if timeout 420 git "${GIT_SLOW[@]}" clone --depth 1 "$REPO_URL" "$tmp_dir" \
            && [ -f "$tmp_dir/install.sh" ]; then
             rm -rf "$dest_dir" 2>/dev/null || true
             mv "$tmp_dir" "$dest_dir" && return 0
@@ -142,7 +156,7 @@ if [ "$1" != "--updated" ]; then
     }
 
     echo ""
-    echo "  [~] Obteniendo última versión..."
+    echo "  [~] Obteniendo última versión... (en 4G puede tardar un par de minutos)"
 
     REPO_OK=0
 
